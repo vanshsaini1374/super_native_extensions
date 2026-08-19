@@ -168,6 +168,17 @@ impl PlatformDragContext {
         mut providers: HashMap<DataProviderId, DataProviderEntry>,
         session_id: DragSessionId,
     ) -> NativeExtensionsResult<()> {
+        use std::sync::Once;
+        use windows::Win32::System::Ole::OleInitialize;
+
+        static INIT: Once = Once::new();
+
+        INIT.call_once(|| unsafe {
+            match OleInitialize(None) {
+                Ok(_) => println!("OLE initialized successfully."),
+                Err(e) => eprintln!("OleInitialize failed: {:?}", e),
+            }
+        });
         let providers: Vec<_> = request
             .configuration
             .items
