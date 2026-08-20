@@ -1,6 +1,8 @@
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
+    fs::OpenOptions,
+    io::Write,
     rc::{Rc, Weak},
 };
 
@@ -120,6 +122,16 @@ impl IDropSource_Impl for DropSource {
     }
 }
 
+fn log_drag_error(message: &str) {
+    use std::env;
+
+    let path = env::temp_dir().join("TagMitra_drag_debug.log");
+
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{}", message);
+    }
+}
+
 impl PlatformDragContext {
     pub fn new(
         id: PlatformDragContextId,
@@ -168,6 +180,9 @@ impl PlatformDragContext {
         mut providers: HashMap<DataProviderId, DataProviderEntry>,
         session_id: DragSessionId,
     ) -> NativeExtensionsResult<()> {
+        log_drag_error("========================================");
+        log_drag_error("_start_drag ENTERED");
+        log_drag_error("========================================");
         use std::env;
         use std::fs;
         use std::sync::Once;
@@ -176,20 +191,20 @@ impl PlatformDragContext {
         static INIT: Once = Once::new();
 
         INIT.call_once(|| unsafe {
-            let marker_path = env::temp_dir().join("TAGMITRA_CUSTOM_DRAG_RS_LOADED.txt");
-
-            let ole_result = match OleInitialize(None) {
-                Ok(_) => "SUCCESS",
-                Err(_) => "FAILED",
-            };
-
-            let _ = fs::write(
-                &marker_path,
-                format!(
-                    "TagMitra custom drag.rs executed.\nOLE initialization: {}\n",
-                    ole_result
-                ),
-            );
+            match OleInitialize(None) {
+                Ok(_) => {
+                    println!("OLE initialized successfully.");
+                    log_drag_error("OLE initialized successfully.");
+                }
+                Err(e) => {
+                    eprintln!("OleInitialize failed: {:?}", e);
+                    log_drag_error(&format!(
+                        "OLE INITIALIZATION FAILED | HRESULT: {:?} | ERROR: {:?}",
+                        e.code(),
+                        e
+                    ));
+                }
+            }
         });
         let providers: Vec<_> = request
             .configuration
@@ -210,7 +225,27 @@ impl PlatformDragContext {
         let drag_image = drag_image.with_shadow(10);
 
         let data_object = DataObject::create(providers);
-        let helper: IDragSourceHelper = create_instance(&CLSID_DragDropHelper)?;
+        log_drag_error("STEP B: Creating IDragSourceHelper");
+
+        let helper_result = create_instance::<IDragSourceHelper>(&CLSID_DragDropHelper);
+
+        log_drag_error("STEP C: create_instance finished");
+
+        let helper = match helper_result {
+            Ok(h) => {
+                log_drag_error("STEP C SUCCESS: IDragSourceHelper created successfully");
+                h
+            }
+            Err(e) => {
+                log_drag_error(&format!(
+                    "STEP C FAILED | HRESULT: 0x{:08X} | ERROR: {:?}",
+                    e.code().0 as u32,
+                    e
+                ));
+
+                return Err(e.into());
+            }
+        };
         let hbitmap = image_data_to_hbitmap(&drag_image.image_data)?;
         let device_pixel_ratio = drag_image.image_data.device_pixel_ratio.unwrap_or(1.0);
         let point_in_rect = Point {
@@ -230,8 +265,21 @@ impl PlatformDragContext {
             hbmpDragImage: hbitmap,
             crColorKey: COLORREF(0xFFFFFFFF),
         };
-        unsafe {
-            helper.InitializeFromBitmap(&mut image as *mut _, &data_object)?;
+        log_drag_error("STEP D: InitializeFromBitmap starting");
+
+        match unsafe { helper.InitializeFromBitmap(&mut image as *mut _, &data_object) } {
+            Ok(_) => {
+                log_drag_error("STEP D SUCCESS: InitializeFromBitmap");
+            }
+            Err(e) => {
+                log_drag_error(&format!(
+                    "STEP D FAILED | HRESULT: 0x{:08X} | ERROR: {:?}",
+                    e.code().0 as u32,
+                    e
+                ));
+
+                return Err(e.into());
+            }
         }
 
         let mut allowed_effects: u32 = 0;
