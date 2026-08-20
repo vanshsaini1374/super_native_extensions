@@ -168,16 +168,28 @@ impl PlatformDragContext {
         mut providers: HashMap<DataProviderId, DataProviderEntry>,
         session_id: DragSessionId,
     ) -> NativeExtensionsResult<()> {
+        use std::env;
+        use std::fs;
         use std::sync::Once;
         use windows::Win32::System::Ole::OleInitialize;
 
         static INIT: Once = Once::new();
 
         INIT.call_once(|| unsafe {
-            match OleInitialize(None) {
-                Ok(_) => println!("OLE initialized successfully."),
-                Err(e) => eprintln!("OleInitialize failed: {:?}", e),
-            }
+            let marker_path = env::temp_dir().join("TAGMITRA_CUSTOM_DRAG_RS_LOADED.txt");
+
+            let ole_result = match OleInitialize(None) {
+                Ok(_) => "SUCCESS",
+                Err(_) => "FAILED",
+            };
+
+            let _ = fs::write(
+                &marker_path,
+                format!(
+                    "TagMitra custom drag.rs executed.\nOLE initialization: {}\n",
+                    ole_result
+                ),
+            );
         });
         let providers: Vec<_> = request
             .configuration
